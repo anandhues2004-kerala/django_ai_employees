@@ -8,6 +8,7 @@ urlpatterns = [
         'dashboard/<int:conversation_id>/',
         views.conversation_detailview,
         name="conversation_detailview"
-    )
+    ),
+    path('dashboard/strem/<int:conversation_id>/',views.coversation_stream,name="conversation_stream")
  
 ]

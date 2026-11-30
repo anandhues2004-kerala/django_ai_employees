@@ -4,7 +4,9 @@ from support.models import Conversation,Message,AgentLog
 from.gemini_client import Anthropic
 from django.conf import settings
 from.tools import get_order_details,get_refund_history,check_delivery_status, get_customer_risk_profile
+from.event_queue import publish
 # initialize Antropic Client
+
 client=Anthropic(api_key=settings.GEMINI_API_KEY)
 # model 
 antropic_model=settings.GEMINI_MODEL
@@ -292,15 +294,20 @@ def run_support_agent(user_message, conversation_id, order_id, user_id):
             })
 
         else:
+            final_reply= response.content[0].text
+            event={"type":"final","message":final_reply}
+            publish(conversation_id ,event)
             #log final replay
-            AgentLog.objects.create(conversation=conv,event_type="final",message=response.content[0].text)
-            return response.content[0].text
+            AgentLog.objects.create(conversation=conv,event_type="final",message=final_reply)
+            return final_reply
 
 
 #create the manager agent
 
 def run_manager_agent(case_summary,conversation_id):
     conv=Conversation.objects.get(id=conversation_id)
+    event={"type":"manager","message":f"case recived for review:{case_summary[:200]}"}
+    publish(conversation_id ,event)
     AgentLog.objects.create(conversation=conv,event_type="manager",message=f"case recived for review:{case_summary[:200]}")
     manager_messages=[
         {'role':"user","content":case_summary}#user is task give in this case user is our agent vikram
@@ -318,6 +325,9 @@ def run_manager_agent(case_summary,conversation_id):
             tool_result=[]
             for i in response.content:
                 if i.type=='tool_use':
+
+                    event={"type":"manager","message":"Consulting risk agent for fraud assessment"}
+                    publish(conversation_id ,event)
                     #consulting risk agent
                     AgentLog.objects.create(conversation=conv,event_type="manager",message="Consulting risk agent for fraud assessment")
                     result = execute_tool(i.name, i.input, conversation_id)
@@ -341,11 +351,15 @@ def run_manager_agent(case_summary,conversation_id):
 
         else:
             decision=response.content[0].text
+            event={"type":"manager","message":f"{decision[:200]}"}
+            publish(conversation_id ,event)
             AgentLog.objects.create(conversation=conv,event_type="manager",message=f"{decision[:200]}")
             return decision
 
 def run_risk_agent(user_id,conversation_id):
     conv=Conversation.objects.get(id=conversation_id)
+    event={"type":"risk","message":f"starting fraud assesment for user{user_id}"}
+    publish(conversation_id ,event)
     #log assesment started
     AgentLog.objects.create(conversation=conv,event_type="risk",message=f"starting fraud assesment for user{user_id}")
     risk_messages=[
@@ -366,6 +380,8 @@ def run_risk_agent(user_id,conversation_id):
             tool_result=[]
             for block in response.content:
                 if block.type == "tool_use":
+                    event={"type":"risk","message":f"Calling {block.name} to get customer risk profile"}
+                    publish(conversation_id ,event)
                     AgentLog.objects.create(conversation=conv,event_type="risk",message=f"Calling {block.name} to get customer risk profile")
                     print("risk tool call ==>",block.name) #means tool name
                     print("risk tool input ===>",block.input) 
@@ -386,7 +402,10 @@ def run_risk_agent(user_id,conversation_id):
                     "content":tool_result
         }) 
         else:
-            Verdict=response.content[0].text  
+            Verdict=response.content[0].text 
+            event={"type":"risk","message":f"Verdict:{Verdict[:200]}"}
+            publish(conversation_id ,event)
+             
             AgentLog.objects.create(conversation=conv,event_type="risk",message=f"Verdict:{Verdict[:200]}")
             return   Verdict          
 
