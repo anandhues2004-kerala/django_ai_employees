@@ -1,1 +1,1 @@
-web:gnicorn ai_employees.wsgi
+web: gunicorn ai_employees.wsgi --bind 0.0.0.0:$PORT
